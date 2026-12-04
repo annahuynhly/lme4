@@ -12,6 +12,7 @@
 \usepackage{lmodern}% latin modern font
 \usepackage[american]{babel}  %% for texi2dvi ~ bug
 \usepackage{bm,amsmath,amsfonts}
+\usepackage{booktabs}
 \DeclareMathOperator{\tr}{tr}
 \DeclareMathOperator{\VEC}{vec}
 \newcommand{\bbeta}{{\bm \beta}}
@@ -172,12 +173,14 @@ as in generalized linear models (GLMs).
 We consider several characteristics of each of these model types.
 
 \subsection{The Linear Model}
-A linear model can be written as $\mc Y\sim\mc N\left(\bm X\bm\beta,\sigma^2\bm I\right)$, where
-$\mc Y$ is the $n$-dimensional random variable representing the response, $\bm X$ is an $n\times p$
-model matrix and $\bm\beta$ is a $p$-dimensional coefficient vector.
+A linear model can be written as $\mc Y\sim\mc N\left(\bm X\bm\beta,\sigma^2\bm W^{-1} \right)$, where
+$\mc Y$ is the $n$-dimensional random variable representing the response, with observed
+value $\bm y=(y_1,\dots,y_n)\trans$, $\bm X$ is an $n\times p$
+model matrix, $\bm\beta$ is a $p$-dimensional coefficient vector, and
+$\bm W = \text{diag}(w_i)$ where $w_i$ represents the weights.
 The vector $\bm\eta=\bm X\bm\beta$ (the \emph{linear predictor}) is mapped to
 the \emph{mean vector}, $\bm\mu=\bm g^{-1}(\bm\eta)$, in this case using an \emph{identity} link and
-inverse link function.
+inverse link function; $\mu_i$ is the $i$th component of $\bm\mu$.
 (The \emph{link} function, $\bm g$, maps $\bm\mu$ to $\bm\eta$ and the \emph{inverse link},
 $\bm g^{-1}$, maps $\bm\eta$ to $\bm\mu$.)
 The maximum likelihood estimates (MLEs) of the coefficients, $\widehat{\bm\beta}$, are the values that
@@ -186,38 +189,97 @@ minimize the (weighted) sum of squared residuals
   \label{eq:LMMmles}
   \widehat{\bm\beta} = \argmin_{\bm\beta}\sum_{i=1}^n w_i (y_i - \mu_i)^2 .
 \end{equation}
-with weights $w_i$.
-The weighted squared residuals, $d(y_i,\mu_i, w_i)= w_i (y_i - \mu_i)^2$, are the \emph{unit deviances} for
-the Gaussian family.\footnote{In the \proglang{R} \emph{family} lists of functions that encapsulate the
-distribution families in arguments to \code{glm} and \code{glmer}, the function that returns the unit deviances
-is named \code{dev.resids}, a source of confusion in some cases because they are not the values returned
-by \code{residuals(m, type="deviance")}.}
+The squared residuals, $d(y_i,\mu_i)= (y_i - \mu_i)^2$, are the \emph{unit deviances} for
+the Gaussian family, so that $\widehat{\bm\beta}$ minimizes $\sum_{i=1}^n w_i\, d(y_i,\mu_i)$.\footnote{In the \proglang{R} \emph{family} lists of functions that encapsulate the
+distribution families in arguments to \code{glm} and \code{glmer}, the function \code{family\$dev.resids} returns the weighted unit deviances, $w_i\,d(y_i,\mu_i)$.
+This can cause confusion because they are not the values returned
+by \code{residuals(m, type="deviance")}; that function instead returns the deviance residuals, which are the signed square roots of the weighted unit deviances, $\operatorname{sign}(y_i - \mu_i)\sqrt{w_i\,d(y_i, \mu_i)}$.}
 
 \subsection{The Generalized Linear Model}
 In a \emph{generalized linear model} (GLM) the linear predictor is still $\bm\eta=\bm X\bm\beta$
 but the distribution of the response, $\mc Y$, with mean $\bm\mu=\bm g^{-1}(\bm\eta)$, can be from
-distribution families other than the Gaussian, specifically from the class of exponential dispersion families; the most common examples are Bernoulli, binomial, or Poisson.
-Individual components of the response, ${\mc Y}_i,i=1,\dots,n$, are pairwise independent.
-The distribution family determines the \emph{unit deviance} function, $d(y_i,\mu_i)$, and the MLEs
-of the coefficients are those that minimize the sum of the unit deviances
+distribution families other than the Gaussian, specifically from the class of exponential dispersion families (exponential families with an additional dispersion parameter, which is fixed at 1 for the Bernoulli, binomial, and Poisson, and estimated for, e.g., the Gamma); the most common examples are Bernoulli, binomial, or Poisson.
+
+The components of the response, $\mc Y_i$, $i=1,\dots,n$, are independent, and
+$\mc Y_i$ has a density (or mass function) of the form
+\begin{equation}
+  \label{eq:edm}
+  f(y_i;\psi_i,\sigma^2/w_i) = c(y_i,\sigma^2/w_i)\,
+  \exp\left\{\frac{w_i\,\{y_i\psi_i-\phi(\psi_i)\}}{\sigma^2}\right\},
+\end{equation}
+where $\psi_i$ is the \emph{canonical parameter}, $\phi$ is a known function
+called the \emph{cumulant function}, $\sigma^2>0$ is the \emph{dispersion parameter},
+$w_i>0$ is a known weight (equal to 1 for unweighted data),
+and $c$ is a normalizing function.
+(We use $\sigma^2$ for the dispersion, rather than $\phi$, which is more common in
+GLM treatments, because we use $\phi$ for the cumulant function, as in
+Appendix~\ref{sec:pirls-app}.)
+The mean is $\mu_i=\phi'(\psi_i)$, so $\psi_i$ and $\mu_i$ determine each other.
+
+Table~\ref{tab:edm} gives $\psi$, $\phi(\psi)$ and $\sigma^2$ for some
+common families.
+
+\begin{table}[tb]
+  \centering
+  \begin{tabular}{lccc}
+    \toprule
+    Distribution & $\psi$ & $\phi(\psi)$ & $\sigma^2$ \\
+    \midrule
+    Bernoulli, binomial & $\log\frac{\mu}{1-\mu}$ & $\log(1+e^{\psi})$ & $1$ \\
+    Poisson & $\log\mu$ & $e^{\psi}$ & $1$ \\
+    Gaussian & $\mu$ & $\psi^2/2$ & $\sigma^2$ \\
+    Gamma & $-1/\mu$ & $-\log(-\psi)$ & $1/\nu$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Canonical parameter, cumulant function and dispersion parameter for
+    some exponential dispersion families. For the Gamma distribution with mean
+    $\mu$ and shape $\nu$, the dispersion is $\sigma^2=1/\nu$. 
+    For the binomial, $y_i$ in \eqref{eq:edm} is the proportion of successes
+    and $w_i$ is the number of trials.}
+  \label{tab:edm}
+\end{table}
+
+The log-likelihood as a function of the mean $\mu_i$ and
+the dispersion $\sigma^2$, with the observed response $y_i$ held fixed, is
+\begin{equation}
+  \label{eq:loglik}
+  \ell(\mu_i,\sigma^2;y_i) = \log f(y_i;\psi_i,\sigma^2/w_i)
+  = \frac{w_i\,\{y_i\psi_i-\phi(\psi_i)\}}{\sigma^2} + \log c(y_i,\sigma^2/w_i).
+\end{equation}
+Because the components $\mc Y_i$, $i=1,\dots,n$ are independent, the log-likelihood for the whole
+response is $\ell(\bm\beta,\sigma^2;\bm y)=\sum_{i=1}^n\ell(\mu_i,\sigma^2;y_i)$.
+
+The distribution family determines the \emph{unit deviance} function. In terms of log-likelihoods,
+the weighted unit deviance is defined as:
+\begin{equation}
+  \label{eq:unitdeviance-loglik}
+  w_i\,d(y_i,\mu_i) = 2\sigma^2\left\{\ell(y_i,\sigma^2;y_i)-\ell(\mu_i,\sigma^2;y_i)\right\},
+\end{equation}
+where the right-hand side does not depend on $\sigma^2$, because $\log c(y_i,\sigma^2/w_i)$
+cancels in the difference and the remaining terms are proportional to $1/\sigma^2$.
+
+Since $\ell(\bm\beta,\sigma^2;\bm y)=\sum_{i=1}^n\ell(y_i,\sigma^2;y_i)
+-\frac{1}{2\sigma^2}\sum_{i=1}^n w_i\,d(y_i,\mu_i)$ and the first sum does not
+involve $\bm\beta$, the MLEs of the coefficients are those that minimize the
+weighted sum of the unit deviances
 \begin{equation}
   \label{eq:sumofunitdeviances}
-  \widehat{\bm\beta} = \argmin_{\bm\beta}\sum_{i=1}^n d(y_i,\mu_i, w_i) .
+  \widehat{\bm\beta} = \argmin_{\bm\beta}\sum_{i=1}^n w_i\, d(y_i,\mu_i).
 \end{equation}
+For simplicity we generally take $w_i=1$ below.
 
-The unit deviances are the (weighted) difference between negative twice the log-likelihood at $(y_i, \mu_i)$ and
-negative twice the log-likelihood at $(y_i, y_i)$ (which is often zero).
-For the Poisson distribution the unit deviance function is
+As a worked example, consider the Poisson distribution, which is widely used
+for count data. Here $\sigma^2=1$ and
+$\ell(\mu_i;y_i)=y_i\log\mu_i-\mu_i-\log(y_i!)$. The $\log(y_i!)$ terms cancel
+in \eqref{eq:unitdeviance-loglik}, so the unit deviance is
 \begin{equation}
   \label{eq:Poissonunitdeviance}
-  d(y_i,\mu_i,w_i)=
+  d(y_i,\mu_i)=
   \begin{cases}
-    2 w_i \mu_i & \text{if } y_i = 0 \\
-    2 w_i (y_i \log(y_i/\mu_i) - (y_i - \mu_i)) & \text{otherwise}
+    2 \mu_i & \text{if } y_i = 0 \\
+    2 (y_i \log(y_i/\mu_i) - (y_i - \mu_i)) & \text{otherwise.}
   \end{cases}
 \end{equation}
-where $w_i$ is an optional prior case weight.
-For simplicity we generally neglect the prior weights and write $d(y_i, \mu_i)$ below.
 
 Minimizing the sum of the squared residuals in a linear model (i.e. finding the \emph{least squares} estimates
 $\widehat{\bm\beta}$ for an LM) can be performed as a direct (i.e. non-iterative) calculation.
@@ -226,14 +288,20 @@ Fortunately, this can be done using a fast, robust algorithm, \emph{iteratively 
 
 The link and inverse link functions are \emph{diagonal mappings}, in the sense that there is a scalar
 function, $g$, such that the $i$th component of $\bm\eta$ is $g$
-applied to the $i$th component of $\bm\mu_{\mc Y}$.  (The name
+applied to the $i$th component of $\bm\mu$.  (The name
 ``diagonal'' reflects the fact that the Jacobian matrix,
-$\frac{d\eta}{d\mu\trans}$, of such a mapping will be diagonal.)
-If the distribution family is one of the exponential distribution families a
-\emph{canonical link} can be derived from the form of the distribution.
-The canonical link is the identity for the Gaussian family, the \emph{logit} or ``log-odds'' function,
-$g(\mu)=\log(\mu/(1 - \mu))$, for the Bernoulli or binomial families, and the
-natural logarithm, $g(\mu)=\log(\mu)$, for the Poisson.
+$d\bm\eta/d\bm\mu^\top$, of such a mapping will be diagonal.)
+Every exponential dispersion family has a \emph{canonical
+link}, the link that sets the linear predictor equal to the canonical parameter,
+$g(\mu)=\psi$. For the families in Table~\ref{tab:edm} this is the identity for
+the Gaussian, the \emph{logit} or ``log-odds'' function,
+$g(\mu)=\log(\mu/(1-\mu))$, for the Bernoulli or binomial, the natural
+logarithm, $g(\mu)=\log(\mu)$, for the Poisson, and $g(\mu)=-1/\mu$ for the
+Gamma.
+Canonical links are convenient because the derivative of the log-likelihood
+with respect to $\eta_i$ then reduces to $w_i(y_i-\mu_i)/\sigma^2$, and the
+observed and expected Hessians coincide, so that the Fisher scoring used in
+IRLS is the same as Newton's method (see Appendix~\ref{sec:pirls-app}).
 
 \subsection{The Linear Mixed Model}
 In a linear mixed model (LMM), described in \cite{bates2015fitting}, there are two vector-valued random
@@ -279,7 +347,7 @@ The joint density is
   f_{\mc Y,\mc U}(\bm y,\bm u)=\frac{1}{(2\pi\sigma^2)^{(n+q)/2}}
   \exp\left(\frac{\|\bm y-\bm\mu\|^2 + \|\bm u\|^2}{-2\sigma^2}\right) ,
 \end{equation}
-where the expression in the numerator of the integrand is the \emph{penalized sum of the unit deviances} (PSUD)
+where the expression in the numerator of the exponent is the \emph{penalized sum of the unit deviances} (PSUD)
 for the Gaussian family, which is the penalized sum of squared residuals (PSSR).
 (The sum of the unit deviances is $\|\bm y-\bm\mu\|^2$ and the penalty is $\|\bm u\|^2$.)
 
@@ -331,7 +399,7 @@ the parameters, given the observed response, $\mc Y=\bm y$.
 For a GLMM, minimizing the PSUD provides a local quadratic approximation to the logarithm of the joint density,
 $f_{\mc Y,\mc U}(\bm y,\bm u)$.
 Approximating the integral with respect to $\bm u$ of the joint density (evaluated at the observed $\bm y$)
-by the integral of this local quadratic approximation is \emph{Laplace's method}.
+by the integral of the exponential of this local quadratic approximation is \emph{Laplace's method}.
 
 For simple models involving scalar random effects from a single random-effects term the multivariate integral
 with respect to $\bm u$ can be factored into a product of scalar integrals, which can be evaluated by
@@ -348,7 +416,7 @@ Gauss-Hermite rules.
 To summarize:
 \begin{enumerate}
 \item Like a GLM, the definition of a GLMM incorporates a distribution family and a link function.
-  The distribution family determines the unit deviances, $d(y_i,\mu_i),i=1,\dots,n$. Distributions in the exponential distribution family have a canonical link which is the default link in \code{glm} and in \code{glmer} for those families.
+  The distribution family determines the unit deviances, $d(y_i,\mu_i),i=1,\dots,n$. Distributions in the exponential dispersion family have a canonical link, which is usually the default link in \code{glm} and in \code{glmer} for those families (for the Gamma, the default inverse link differs from the canonical link in sign).
 \item As in an LMM the linear predictor, $\bm\eta=\bm X\bm\beta+\bm Z\bm b$, incorporates fixed-effects      
   parameters, $\bm\beta$, and random effects, $\mc B\sim\mc N(\bm 0,\bm\Sigma_{\bm\theta})$.
 \item The parameters $\bm\theta$ determine a triangular relative covariance factor, $\bm\Lambda_{\bm\theta}$,
@@ -356,8 +424,10 @@ To summarize:
   In contrast to the LMM formulation above, we choose to fit GLMMs in terms of the \emph{unscaled} covariance.
 \item For given values of $\bm\beta$ and $\bm\theta$, the penalized sum of unit deviances (PSUD),
   $\sum_{i=1}^n d(y_i,\mu_i)/\sigma^2+\|\bm u\|^2$, is minimized with respect to $\bm u$ using PIRLS.
-\item A local quadratic approximation to the PSUD at the conditional mode provides Laplace's approximation
-  to the log-likelihood, which is minimized with respect to $\bm\beta$ and $\bm\theta$.
+\item The PSUD is minimized to find the conditional mode. A local quadratic
+  approximation to the PSUD at this mode provides Laplace's approximation to
+the log-likelihood, which is maximized with respect to $\bm\beta$ and 
+$\bm\theta$.
 \item In certain simple models adaptive Gauss-Hermite quadrature (aGHQ) can be used to
   approximate the log-likelihood more accurately, at the expense of more evaluations of the PSUD for each
   candidate combination of $\bm\beta$ and $\bm\theta$.
@@ -395,7 +465,7 @@ increment $\bm\delta^{(k)}$ such that $\bm\beta^{(k+1)}=\bm\beta^{(k)}+\bm\delta
 An alternative approach is to define a \emph{working response}
 \begin{equation}
   \label{eq:wrkresp}
-  \tilde{y}_i^{(k)}=(\eta_i^{(k)}- o_i)+\tilde{r}_i^{(k)},\quad i=1,\dots,k
+  \tilde{y}_i^{(k)}=(\eta_i^{(k)}- o_i)+\tilde{r}_i^{(k)},\quad i=1,\dots,n
 \end{equation}
 where $o_i$ is an optional \emph{offset} to be applied on the linear predictor scale.
 
@@ -438,7 +508,7 @@ In more detail, the PIRLS algorithm has the form
 \item Establish the weights as the inverse of the combined variance contributions from $\bm\eta$:
   \begin{equation}
     \label{eq:PIRLSweights}
-    \bm W^{(0)}=\left(\bm J^{(0)\top}\bm V^{(0)}\bm J^{(0)}\right)^{-1}
+    \bm W^{(0)}=\bm J^{(0)\top}\left(\bm V^{(0)}\right)^{-1}\bm J^{(0)}
   \end{equation}
 (we would also multiply this quantity by a diagonal matrix of prior weights, if any were specified).
   Eq. \ref{eq:PIRLSweights} is written as a product and an inverse of matrices but all the matrices involved
@@ -511,7 +581,7 @@ or, on the deviance scale,
     \|\tilde{\bm u}\|^2 + \log(|\bm L|^2)+\frac{q}{2}\log(2\pi)
 \end{equation}
 
-The Laplace approximation normally conditions on both the fixed effects $\bm\beta$ and the variance-covariance parameters $\bm\theta$. A further approximation, which is denoted in \code{glmer} by \code{nAGQ=0}, profiles out the fixed effects by minimizing with respect to $\bm\beta$ and $\bm u$ simultaneously in the PIRLS algorithm (i.e., replacing $\bm u$ with $(\bm \beta \; \bm u)$ and $\bm Z \bm \Lambda$ with $(\bm X | \bm Z \bm \Lambda)$ throughout, except with the penalty term still applying only to $\bm u$). This approximation is exact when (1) $\partial(\log L)/\partial \beta$ is a linear function of the conditional modes $\bm u$ and (2) when the conditional mode is equal to the conditional mean (typically, although not necessarily, implying a symmetric conditional distribution). Both assumptions hold for linear mixed models (although a Laplace approximation is not necessary there), consistent with \cite{bates2015fitting} showing that the fixed effects can be profiled out of the log-likelihood for LMMs. The Julia \code{MixedModels.jl} package offers the same approximation as the \code{fast} argument to the \code{pirls!} function (\url{https://juliastats.org/MixedModels.jl/stable/optimization/}); Template Model Builder \citep{kristensenTMB2016}, and downstream packages such as \code{glmmTMB}, provide this function via a \code{profile} argument.
+The Laplace approximation normally conditions on both the fixed effects $\bm\beta$ and the variance-covariance parameters $\bm\theta$. A further approximation, which is denoted in \code{glmer} by \code{nAGQ=0}, profiles out the fixed effects by minimizing with respect to $\bm\beta$ and $\bm u$ simultaneously in the PIRLS algorithm (i.e., replacing $\bm u$ with $(\bm \beta \; \bm u)$ and $\bm Z \bm \Lambda$ with $(\bm X | \bm Z \bm \Lambda)$ throughout, except with the penalty term still applying only to $\bm u$). This approximation is exact when (1) $\partial(\log L)/\partial \beta$ is a linear function of the conditional modes $\bm u$ and (2) when the conditional mode is equal to the conditional mean (typically, although not necessarily, implying a symmetric conditional distribution). Both assumptions hold for linear mixed models (although a Laplace approximation is not necessary there), consistent with \cite{bates2015fitting} showing that the fixed effects can be profiled out of the log-likelihood for LMMs. The Julia \code{MixedModels.jl} package offers the same approximation through the \code{fast} argument of \code{fit!}, which optimizes $\bm\beta$ within \code{pirls!} (\url{https://juliastats.org/MixedModels.jl/stable/optimization/}); Template Model Builder \citep{kristensenTMB2016}, and downstream packages such as \code{glmmTMB}, provide this function via a \code{profile} argument.
 
 By default, \code{glmer} uses a two-stage optimization procedure (described below) with \code{nAGQ=0} in the first stage; users can also specify \code{nAGQ=0} for faster, approximate model fits.
 
@@ -763,7 +833,7 @@ Figure~\ref{fig:tfunc}
 shows $t(z)$ for each of the unidimensional integrals in the
 likelihood for the model \code{m1} at the parameter estimates.
 While this view shows the deficiency of the Laplace approximation
-(deviation from a horizontal reference line at $z=1$) clearly,
+(deviation from a horizontal reference line at $t(z)=1$) clearly,
 the AGQ(3) approximation fits extremely well over the range shown.
 The tails of the polynomials implied by the AGQ approximation
 can fluctuate widely, but these fluctuations are suppressed by
@@ -782,7 +852,7 @@ plot_zeta(zm, q_approx = qq, norm = TRUE, ylim = c(0.5, 1.5))
     for model \code{m1} (blue, solid line).
     As in Figure~\ref{fig:densities}, the dashed yellow line shows
     the approximation for 3-point adaptive Gauss-Hermite quadrature.
-    The horizontal green reference line ($z=1$)
+    The horizontal green reference line ($t(z)=1$)
     gives the reference value that would apply for the Laplace approximation,
     which assumes the conditional density is exactly equal to the
     standard normal. The $y$-axis limits are truncated to (0.5, 1.5).
@@ -847,7 +917,7 @@ for AGQ for models with nested random effects.)
 
 \section{Model fitting}
 
-Once we can calculate the deviance by PIRLS for specified values of $\btheta$ and $\bbeta$ (or only $\btheta$ if profiling out the fixed effects via \code{nAGQ=0}), we then estimate the parameters by nonlinear optimization. This procedure largely follows the description in \cite{bates2015fitting}, using derivative-free optimizers with box constraints to prevent non-positive-(semi)definite covariance matrices. Specifically, the elements of $\btheta$ corresponding to the diagonal of $\bm\Lambda_\theta$ are currently constrained to be non-negative.
+Once we can calculate the deviance by PIRLS for specified values of $\btheta$ and $\bbeta$ (or only $\btheta$ if profiling out the fixed effects via \code{nAGQ=0}), we then estimate the parameters by nonlinear optimization. This procedure largely follows the description in \cite{bates2015fitting}, using derivative-free optimizers with box constraints to prevent covariance matrices that are not positive semidefinite. Specifically, the elements of $\btheta$ corresponding to the diagonal of $\bm\Lambda_\theta$ are currently constrained to be non-negative.
   
 The only difference is that by default \code{glmer} uses a two-step fitting procedure, using \code{nAGQ=0} at the first stage to get preliminary estimates which are then used as starting points for a second optimization with Laplace approximation or Gauss-Hermite quadrature as specified by the user. Different nonlinear optimizers can be used at each stage: the current default, as specified in \code{glmerControl}, is to use Powell's BOBYQA \citep{Powell_bobyqa} followed by a box-constrained variant of the Nelder-Mead simplex algorithm. For faster, approximate fitting, the second stage can be omitted; in the rare cases where the initial \code{nAGQ=0} fit gives poor results, the first stage can be skipped via \code{glmerControl(nAGQ0initStep = FALSE)}.
   
@@ -971,9 +1041,9 @@ number and using \code{update()} on the previous model (we switch the optimizer 
 <<cbppModelII, message=FALSE>>=
 cbpp2 <- transform(cbpp2,obs=factor(seq(nrow(cbpp2))))
 bob_opt <- glmerControl(optimizer = "bobyqa")
-## observation-level REs only
-gm2 <- update(gm1,.~.+(1|obs), control = bob_opt)  
 ## herd and observation-level REs
+gm2 <- update(gm1,.~.+(1|obs), control = bob_opt)  
+## observation-level REs only
 gm3 <- update(gm1,.~.-(1|herd)+(1|obs))  
 @
 
@@ -1536,7 +1606,7 @@ We close with a short discussion of some of the issues that can arise when fitti
 
 \subsection{Singular fits}
 
-\emph{Singular fits} describe the case where one or more of the estimated variance-covariance matrices of a model are only semi-positive-definite, i.e. some variance components (or variances of linear combinations of latent variables) are effectively zero. (We say ``effectively zero'' because, due to the limitations of numerical optimization, the estimate is sometimes very small rather than exactly zero; the default tolerance for singularity checks is a value of $10^{-4}$ on the Cholesky-factor [standard deviation] scale.) For small covariance matrices ($1 \times 1$, for a scalar random effect, or $2 \times 2$, for a random-slope model) singular fits are immediately clear, i.e. one or both variances (diagonal elements of the covariance matrix) are nearly zero, or the correlation is near $\pm 1$. However, it is often impossible to see at a glance that larger covariance matrices are singular. \pkg{lme4}'s automatic singularity tests (which print a message if they detect a singular covariance matrix), and the \code{rePCA} function (which computes the eigenvalues and eigenvectors of the covariance matrices) can both help in diagnosing which components are causing singularity \citep{batesParsimoniousMixedModels2015b}.
+\emph{Singular fits} describe the case where one or more of the estimated variance-covariance matrices of a model are only positive semidefinite, i.e. some variance components (or variances of linear combinations of latent variables) are effectively zero. (We say ``effectively zero'' because, due to the limitations of numerical optimization, the estimate is sometimes very small rather than exactly zero; the default tolerance for singularity checks is a value of $10^{-4}$ on the Cholesky-factor [standard deviation] scale.) For small covariance matrices ($1 \times 1$, for a scalar random effect, or $2 \times 2$, for a random-slope model) singular fits are immediately clear, i.e. one or both variances (diagonal elements of the covariance matrix) are nearly zero, or the correlation is near $\pm 1$. However, it is often impossible to see at a glance that larger covariance matrices are singular. \pkg{lme4}'s automatic singularity tests (which print a message if they detect a singular covariance matrix), and the \code{rePCA} function (which computes the eigenvalues and eigenvectors of the covariance matrices) can both help in diagnosing which components are causing singularity \citep{batesParsimoniousMixedModels2015b}.
 
 While a singular fit suggests that a model is overparameterized, it does not represent a fitting error --- the model is still theoretically sound, although some approaches that depend on the likelihood surface being locally log-quadratic at the MLE (such as computing Wald intervals) are no longer valid. There is no universally accepted strategy for handling singular fits:
 \begin{itemize}
@@ -1589,7 +1659,7 @@ precision of estimates, while respecting the inherent danger of data-driven mode
   (with $\alpha = 0.2$), using a sequence which first sets correlations to zero, then drops random slopes one at a time.  \cite{batesParsimoniousMixedModels2015b} suggest an approach that first drops correlations, then drops singular or non-significant variance terms (which are easier to identify in a model with a diagonal covariance matrix), then adds correlations back to the resulting lower-dimensional covariance matrices to check for model improvement.
 \item \cite{scandola2024} suggest \emph{complex random intercepts}, which are compound-symmetric models implemented by nesting terms; e.g. simplifying the unstructured covariance model \code{(1+f|g)} to \code{(1|g/f)}; this is equivalent to \code{cs(0+f|g, hom=TRUE)}, with the correlation parameter constrained to be positive.
 \item for a model with three grouping variables, \cite{moritzRoleFireTerrestrial2023} fitted three possibilities at each grouping level (intercept-only, diagonal, or unstructured); from the resulting $3^3=27$ models that were non-singular, they chose the minimum-AIC model.
-\item The R packages \pkg{cAIC4}, \pkg{buildmer}, and \pkg{glmmsel} implement various model selection strategies.
+\item The \proglang{R} packages \pkg{cAIC4} \citep{cAIC4_cite}, \pkg{buildmer} \citep{buildmer_cite}, and \pkg{glmmsel} \citep{glmmsel_cite} implement various model selection strategies.
 \end{itemize}
 
 While these approaches have been tested on simulated data and illustrated in case studies, there is little if any theory
@@ -1795,7 +1865,7 @@ the Hessian via $\bm R$, we have that
       u} | \bm u \right) = 
   -\bm U^\top\left( 
     \bm I_n - 
-    \bm U \bm M^{-1}\left[ \frac{d \bm V^{-1}\bm M}{d\mu} \right] E(\bm R)
+    \bm V \bm M^{-1}\left[ \frac{d \bm V^{-1}\bm M}{d\mu} \right] E(\bm R)
   \right) \bm U - \bm I_q = - \bm U^\top \bm U - \bm I_q .
 \label{eq:simphesstwo}
 \end{equation}
